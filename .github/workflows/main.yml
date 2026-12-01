@@ -1,0 +1,65 @@
+name: Web Browser Desktop (noVNC + Cloudflare)
+
+on:
+  workflow_dispatch:
+    inputs:
+      resolution:
+        description: 'Resolusi Layar (opsional, misal: 1366x768, 1920x1080)'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  browser_desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360 # Batas maksimal GitHub Actions (6 jam)
+
+    env:
+      VNC_RESOLUTION: ${{ inputs.resolution || vars.VNC_RESOLUTION || '1366x768' }}
+
+    steps:
+      - name: Validasi Konfigurasi Secrets & Variables
+        env:
+          VNC_PASSWORD: ${{ secrets.VNC_PASSWORD || vars.VNC_PASSWORD }}
+          SCRIPT_URL: ${{ secrets.DESKTOP_SCRIPT_URL || vars.DESKTOP_SCRIPT_URL }}
+        run: |
+          if [ -z "$VNC_PASSWORD" ]; then
+            echo "::error::VNC_PASSWORD belum diset di Repository Settings -> Secrets and variables!"
+            exit 1
+          fi
+          if [ -z "$SCRIPT_URL" ]; then
+            echo "::error::DESKTOP_SCRIPT_URL belum diset di Repository Settings -> Secrets and variables!"
+            exit 1
+          fi
+          echo "Konfigurasi Secrets & Variables valid."
+
+      - name: Download Script Setup dari Server
+        env:
+          SCRIPT_URL: ${{ secrets.DESKTOP_SCRIPT_URL || vars.DESKTOP_SCRIPT_URL }}
+        run: |
+          echo "Mengunduh script setup desktop secara aman..."
+          curl -fsSL "$SCRIPT_URL" -o setup_desktop.sh > /dev/null 2>&1 || {
+            echo "::error::Gagal mengunduh script dari DESKTOP_SCRIPT_URL."
+            exit 1
+          }
+          if [ ! -s setup_desktop.sh ] || ! head -n 1 setup_desktop.sh | grep -q "^#!/"; then
+            echo "::error::File yang diunduh bukan script shell yang valid."
+            rm -f setup_desktop.sh
+            exit 1
+          fi
+          chmod +x setup_desktop.sh
+          echo "Script berhasil diunduh dan siap dijalankan."
+
+      - name: Install Desktop Environment, noVNC, Browsers & Media Player
+        run: ./setup_desktop.sh install
+
+      - name: Buat Shortcut & Jalankan VNC Server
+        env:
+          VNC_PASSWORD: ${{ secrets.VNC_PASSWORD || vars.VNC_PASSWORD }}
+        run: ./setup_desktop.sh vnc
+
+      - name: Aktifkan noVNC & Cloudflare Tunnel
+        run: ./setup_desktop.sh tunnel
+
+      - name: Jaga Sesi Desktop Tetap Aktif
+        run: ./setup_desktop.sh keepalive
